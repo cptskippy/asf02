@@ -12,10 +12,8 @@ Key protocol behaviors (live-verified against a real unit):
 - Plan writes use the full 10-slot array form; the write *response*
   confirms what the device stored (a 10-slot array echo).
 - ``feeder.plan`` reads must OMIT the ``p`` field (the vendor app sends
-  ``c("feeder.plan", null)``); with a ``p`` field the request is a write
-  (``p:""`` / ``p:null`` clear the stored schedule and the ten ``""`` slots
-  they return are the write confirmation). Writes carry the full 10-slot
-  array in ``p``.
+  ``c("feeder.plan", null)``). Writes carry the full 10-slot array in
+  ``p``; the write *response* confirms what the device stored.
 - ``feeder.log`` is read the same way (no ``p`` field); on links without
   the link-layer data-length extension its 205-byte reply never arrives, so
   callers may get ``None`` (no answer) rather than rows.
@@ -270,8 +268,7 @@ class ASF02Client:
         responds but all slots are empty.
         """
         # The vendor app sends feeder.plan reads with NO p field
-        # (c("feeder.plan", null)); with a p field the request becomes a
-        # write (p:"" / p:null clear the stored schedule).
+        # (c("feeder.plan", null)); writes carry the full 10-slot array.
         r = await self._request("feeder.plan", silent_ok=True)
         if not isinstance(r, dict):
             return None

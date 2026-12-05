@@ -55,8 +55,12 @@ async def main() -> None:
         elif args.action == "schedule":
             await f.unlock()
             await f.sync_time(args.tz_seconds)
-            for e in await f.get_schedule():
-                print(f"  {e.hour:02d}:{e.minute:02d}  portion={e.portion}  enabled={e.enabled}")
+            schedule = await f.get_schedule()
+            if schedule is None:
+                print("  (no reply — link may lack data-length extension)")
+            else:
+                for e in schedule:
+                    print(f"  {e.hour:02d}:{e.minute:02d}  portion={e.portion}  enabled={e.enabled}")
         elif args.action == "set-schedule":
             await f.unlock()
             await f.sync_time(args.tz_seconds)

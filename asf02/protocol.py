@@ -12,8 +12,10 @@ JSON-RPC-ish messages over two GATT characteristics of service ``55535343-...``:
   response (notified, UTF-8): {"i":<id>,"r":<result>}   or   {"i":<id>,"e":{"c":<code>,"m":"<msg>"}}
 
 Responses do NOT echo the method; matching is by ``i``. The device is locked
-across every (re)connect; only ``info`` works while locked. ``feeder.log`` may
-return no notification at all (treat timeout as empty).
+across every (re)connect; only ``info`` works while locked. Long replies
+(plan reads, 149 bytes; log reads, 205 bytes) only arrive on links with the
+link-layer data-length extension — on a link without it, treat a timeout as
+"no answer", not "empty".
 """
 from __future__ import annotations
 
@@ -135,15 +137,18 @@ def plan_entry_valid(entry: str) -> bool:
 
 
 def is_clear_marker(entry: str) -> bool:
-    """True for the all-zeros entry, which the device treats as 'clear schedule'."""
+    """True for the all-zeros entry. In a read reply it fills the unused
+    slots and terminates the plan list; sent as the only entry it clears the
+    schedule."""
     return entry == CLEAR_MARKER
 
 
 def decode_plan_slot(slot: str) -> PlanEntry | None:
     """Decode one slot of the 10-slot array.
 
-    The device returns ``""`` for unused slots and ``"0000000000"`` as a clear
-    marker; both map to ``None`` here.
+    The device returns ``"0000000000"`` (the all-zeros marker) for unused
+    slots in read replies — every slot is exactly 10 chars — and ``""``
+    slots in erase-write confirmations; both map to ``None`` here.
     """
     if not slot or is_clear_marker(slot):
         return None

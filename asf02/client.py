@@ -9,11 +9,14 @@ Key protocol behaviors (live-verified against a real unit):
   locked. ``connect_unlocked()`` performs the unlock dance.
 - ``time.calibration`` takes epoch SECONDS and a tz offset in SECONDS
   (e.g. -25200 for PDT, DST included).
-- Plan writes must use the full 10-slot array form; the write *response* is
-  the authoritative confirmation (reads are unreliable on some firmware).
-- ``feeder.plan`` reads require a ``p`` field (e.g. ``""``); omitting it
-  yields device silence.
-- ``feeder.log`` may return no notification at all — callers get ``None``.
+- Plan writes use the full 10-slot array form; the write *response*
+  confirms what the device stored (a 10-slot array echo).
+- ``feeder.plan`` reads must OMIT the ``p`` field (the vendor app sends
+  ``c("feeder.plan", null)``). Writes carry the full 10-slot array in
+  ``p``; the write *response* confirms what the device stored.
+- ``feeder.log`` is read the same way (no ``p`` field); on links without
+  the link-layer data-length extension its 205-byte reply never arrives, so
+  callers may get ``None`` (no answer) rather than rows.
 """
 from __future__ import annotations
 
@@ -255,17 +258,23 @@ class ASF02Client:
         """
         return await self._request("feeder.stop")
 
-    async def get_schedule(self) -> list:
+    async def get_schedule(self) -> list | None:
         """Read the schedule as a list of :class:`~asf02.protocol.PlanEntry`.
 
-        Returns the non-empty slots in device slot order. Returns an empty
-        list when the device stays silent (observed with an empty schedule on
-        some firmware) or reports only empty slots.
+        Returns the non-empty slots in device slot order. Returns ``None``
+        when the device stays silent (silence was observed only on links
+        without the link-layer data-length extension, where the 149-byte
+        reply never arrives). Returns an empty list when the device
+        responds but all slots are empty.
         """
-        r = await self._request("feeder.plan", params_raw="", silent_ok=True)
-        slots = r.get("p") if isinstance(r, dict) else None
+        # The vendor app sends feeder.plan reads with NO p field
+        # (c("feeder.plan", null)); writes carry the full 10-slot array.
+        r = await self._request("feeder.plan", silent_ok=True)
+        if not isinstance(r, dict):
+            return None
+        slots = r.get("p")
         if not isinstance(slots, list):
-            return []
+            return None
         entries = [decode_plan_slot(s) for s in slots if isinstance(s, str)]
         return [e for e in entries if e is not None]
 
@@ -298,7 +307,9 @@ class ASF02Client:
 
     async def get_log(self) -> list | None:
         """Read feed history. Returns the device's ``d`` row list, or ``None``
-        when the device stays silent (common on some firmware/empty history)."""
+        when the device stays silent (silence was seen only on links without
+        the link-layer data-length extension, where the 205-byte reply never
+        arrives)."""
         r = await self._request("feeder.log", silent_ok=True)
         if isinstance(r, dict) and "d" in r:
             return r["d"]

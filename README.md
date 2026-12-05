@@ -92,8 +92,8 @@ manufacturer data (company `0xFFFF`) starting `02 03`, with the MAC embedded.
 - `set_schedule([])` (or `clear=True`) wipes the schedule.
 - **Time fields are hex on the wire** — the library handles this, but know it:
   `0012000200` is 18:00, not 12:00.
-- The **write response** is the authoritative confirmation (some firmware
-  builds answer schedule *reads* with stale/empty data).
+- The **write response** confirms what the device stored (a 10-slot array
+  echo) — treat it as the authoritative confirmation.
 
 ## Behavior notes (learned from the hardware)
 
@@ -102,10 +102,16 @@ manufacturer data (company `0xFFFF`) starting `02 03`, with the MAC embedded.
 - `time.calibration` takes **epoch seconds** + tz offset in **seconds**
   (incl. DST; e.g. −25200 for PDT — same convention the vendor app uses).
   Always re-sync on connect; schedules run on the device clock.
-- `feeder.log` may return **no notification at all** — `get_log()` returns
-  `None` in that case instead of erroring.
-- No MTU negotiation needed for any documented command (the link carries the
-  full 79-byte responses fine).
+- `feeder.log` works (a 205-byte reply on the tested unit), but on a link
+  without the link-layer data-length extension no reply that large ever
+  arrives — `get_log()` returns `None` in that case instead of erroring.
+- No MTU negotiation is needed for any documented command: the feeder caps
+  the ATT MTU at 247 either way (it answers a 517 request with 247), so the
+  149-byte plan reply and the 205-byte log reply both fit in a single
+  notification. What matters is the link layer: on a radio without the
+  data-length extension (e.g. a Pi Zero class built-in, Bluetooth 4.1),
+  replies never arrive past ~81 bytes and plan/log reads stay silent; a
+  Bluetooth 5.0 USB dongle answers every time.
 - Transient connections are fine: connect → work → disconnect. The feeders
   run autonomously between visits.
 - The feeder clock drifts over time and freezes entirely while unpowered.
@@ -146,14 +152,18 @@ so standalone use and the CLI example are unaffected.
 | `feeder.status` | ✅ Working |
 | `feeder.feed` | ✅ Working |
 | `feeder.stop` | ✅ Working |
-| `feeder.plan` (read) | ⚠️ No result on v1.19.12 firmware |
+| `feeder.plan` (read) | ✅ Working (see NOTE below) |
 | `feeder.plan` (write) | ✅ Working |
-| `feeder.log` | ⚠️ No result on v1.19.12 firmware |
+| `feeder.log` | ✅ Working (see NOTE below) |
 
-**IMPORTANT NOTE:** While `feeder.plan` (read) and `feeder.log` are defined, the 
-v1.19.12 firmware appears to have a bug and it will always return `null`.  It 
-is advised to retain a copy of any plan sent the feeder as you may not be 
-able to retrieve it in the future.
+**NOTE:** Earlier versions of this README said the v1.19.12 firmware never
+answers `feeder.plan` reads or `feeder.log`. That was wrong: both work on
+this firmware when the read is sent the way the vendor app sends it —
+`feeder.plan` / `feeder.log` with **no `p` field** — over a link with the
+link-layer data-length extension (a Bluetooth 5.0 USB dongle answered every
+read in testing). On links without it (e.g. a Pi Zero class built-in radio,
+Bluetooth 4.1), replies of 149 bytes or more never arrived, so reads can
+stay silent.
 
 ## Project layout
 

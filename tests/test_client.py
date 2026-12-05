@@ -137,6 +137,45 @@ async def test_get_log_parses_rows(client_with_fake):
     await c.disconnect()
 
 
+async def test_get_schedule_silence_returns_none(client_with_fake):
+    """Silence (no DLE) → None, not []."""
+    c, _ = await client_with_fake({})  # no scripted reply = silence
+    schedule = await c.get_schedule()
+    assert schedule is None
+    await c.disconnect()
+
+
+async def test_get_schedule_parses_entries(client_with_fake):
+    """Device reply with slots → decoded PlanEntry list."""
+    c, _ = await client_with_fake({
+        "feeder.plan": {
+            "i": 1,
+            # 00 07 1e 01 01 = 07:30, 1 portion, enabled
+            # 00 0f 00 01 01 = 15:00, 1 portion, enabled
+            "r": {"p": ["00071e0101", "000f000101", "0000000000", "", "", "", "", "", "", ""]},
+        }
+    })
+    schedule = await c.get_schedule()
+    assert schedule is not None
+    assert len(schedule) == 2
+    assert schedule[0].hour == 7 and schedule[0].minute == 30 and schedule[0].portion == 1
+    assert schedule[1].hour == 15 and schedule[1].minute == 0 and schedule[1].portion == 1
+    await c.disconnect()
+
+
+async def test_get_schedule_all_empty_slots_returns_empty_list(client_with_fake):
+    """Device responds but all slots empty → [] (not None)."""
+    c, _ = await client_with_fake({
+        "feeder.plan": {
+            "i": 1,
+            "r": {"p": ["0000000000", "", "", "", "", "", "", "", "", ""]},
+        }
+    })
+    schedule = await c.get_schedule()
+    assert schedule == []
+    await c.disconnect()
+
+
 async def test_feed_validates_portions(client_with_fake):
     c, _ = await client_with_fake({})
     with pytest.raises(ValueError):
